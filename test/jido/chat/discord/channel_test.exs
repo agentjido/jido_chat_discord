@@ -2,6 +2,7 @@ defmodule Jido.Chat.Discord.AdapterSurfaceTest do
   use ExUnit.Case, async: true
 
   alias Jido.Chat
+  alias Jido.Chat.{Author, ReplyContext}
   alias Jido.Chat.Discord.Adapter
   alias Jido.Chat.FileUpload
   alias Jido.Chat.Media
@@ -239,10 +240,132 @@ defmodule Jido.Chat.Discord.AdapterSurfaceTest do
     assert incoming.external_room_id == "222"
     assert incoming.external_user_id == 444
     assert incoming.text == "Hello"
+    assert incoming.external_reply_to_id == nil
+    assert incoming.reply_context == nil
     assert incoming.chat_type == :guild
     assert incoming.channel_meta.adapter_name == :discord
     assert incoming.channel_meta.external_room_id == "222"
     assert incoming.channel_meta.is_dm == false
+  end
+
+  test "gateway preserves unmentioned bot replies in channels and threads" do
+    for {routing, room_id, thread_id, delivery_room_id} <- [
+          {%{"channel_id" => "222"}, "222", nil, "222"},
+          {%{"channel_id" => "223", "parent_id" => "222"}, "222", "223", "223"}
+        ] do
+      chat = Chat.new(user_name: "jido", adapters: %{discord: Adapter})
+
+      message =
+        Map.merge(routing, %{
+          "id" => "112",
+          "guild_id" => "333",
+          "type" => 19,
+          "content" => "Yes",
+          "author" => %{"id" => "444"},
+          "mentions" => [],
+          "message_reference" => %{"type" => 0, "message_id" => "111", "channel_id" => delivery_room_id},
+          "referenced_message" => %{
+            "id" => 111,
+            "channel_id" => delivery_room_id,
+            "content" => "Continue?",
+            "author" => %{"id" => "555", "username" => "jido", "global_name" => "Jido", "bot" => true}
+          }
+        })
+
+      assert {:ok, _chat, incoming} = Adapter.handle_gateway_event(chat, {:MESSAGE_CREATE, message})
+      refute incoming.was_mentioned
+      assert incoming.external_room_id == room_id
+      assert incoming.external_thread_id == thread_id
+      assert incoming.delivery_external_room_id == delivery_room_id
+      assert incoming.external_reply_to_id == "111"
+
+      assert %ReplyContext{
+               external_message_id: "111",
+               text: "Continue?",
+               author: %Author{user_id: "555", user_name: "jido", full_name: "Jido", is_bot: true}
+             } = incoming.reply_context
+    end
+  end
+
+  test "normalizes a human reply target when the reference type is omitted" do
+    message = %{
+      channel_id: 222,
+      type: 19,
+      message_reference: %{message_id: 111},
+      referenced_message: %{id: "111", author: %{id: 555, username: "jane", bot: false}}
+    }
+
+    assert {:ok, incoming} = Adapter.transform_incoming(message)
+    assert incoming.external_reply_to_id == 111
+
+    assert %ReplyContext{
+             external_message_id: 111,
+             text: nil,
+             author: %Author{user_id: "555", user_name: "jane", is_bot: false}
+           } = incoming.reply_context
+  end
+
+  test "keeps the reply target without context for unavailable or inconsistent references" do
+    message = %{
+      channel_id: 222,
+      type: 19,
+      message_reference: %{message_id: 111, channel_id: 222}
+    }
+
+    unverified_author = %{id: 555, username: "jido", bot: true}
+
+    for fields <- [
+          %{},
+          %{referenced_message: nil},
+          %{referenced_message: %{author: unverified_author}},
+          %{referenced_message: %{id: 999, author: unverified_author}},
+          %{
+            message_reference: %{message_id: 111},
+            referenced_message: %{id: 111, channel_id: 999, author: unverified_author}
+          }
+        ] do
+      assert {:ok, incoming} = Adapter.transform_incoming(Map.merge(message, fields))
+      assert incoming.external_reply_to_id == 111
+      assert incoming.reply_context == nil
+    end
+  end
+
+  test "keeps matching reply content when the author has no ID" do
+    message = %{
+      channel_id: 222,
+      type: 19,
+      message_reference: %{message_id: "111"},
+      referenced_message: %{id: 111, content: "Original", author: %{username: "jido"}}
+    }
+
+    assert {:ok, incoming} = Adapter.transform_incoming(message)
+
+    assert %ReplyContext{external_message_id: "111", text: "Original", author: nil} =
+             incoming.reply_context
+  end
+
+  test "ignores references on forwards, crossposts, pins, thread starters and incomplete replies" do
+    message = %{
+      channel_id: 222,
+      referenced_message: %{id: 111, author: %{id: 555, bot: true}}
+    }
+
+    for fields <- [
+          %{type: 0, message_reference: %{type: 1, message_id: 111}},
+          %{type: 19, message_reference: %{type: 1, message_id: 111}},
+          %{type: 19, message_reference: %{type: 2, message_id: 111}},
+          %{type: 19, flags: 2, message_reference: %{message_id: 111}},
+          %{type: 19, flags: 16_384, message_reference: %{message_id: 111}},
+          %{type: 19, message_reference: %{message_id: 111, channel_id: 999}},
+          %{type: 6, message_reference: %{message_id: 111}},
+          %{type: 21, message_reference: %{message_id: 111}},
+          %{type: 19},
+          %{type: 19, message_reference: %{}}
+        ] do
+      assert {:ok, incoming} = Adapter.transform_incoming(Map.merge(message, fields))
+      assert incoming.external_reply_to_id == nil
+      assert incoming.reply_context == nil
+    end
   end
 
   test "transform_incoming/1 with string map" do

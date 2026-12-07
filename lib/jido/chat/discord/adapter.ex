@@ -5,7 +5,15 @@ defmodule Jido.Chat.Discord.Adapter do
 
   use Jido.Chat.Adapter
 
+  import Bitwise, only: [band: 2]
+
+  @reply_message_type 19
+  @default_reference_type 0
+  # IS_CROSSPOST and HAS_SNAPSHOT, when present in a raw payload.
+  @crosspost_or_forward_flags 2 + 16_384
+
   alias Jido.Chat.{
+    Author,
     ChannelInfo,
     EphemeralMessage,
     EventEnvelope,
@@ -15,6 +23,7 @@ defmodule Jido.Chat.Discord.Adapter do
     Message,
     MessagePage,
     ModalResult,
+    ReplyContext,
     Response,
     ThreadPage,
     WebhookRequest,
@@ -969,6 +978,7 @@ defmodule Jido.Chat.Discord.Adapter do
   defp do_transform_incoming(msg) when is_map(msg) do
     route = thread_route(msg)
     chat_type = parse_chat_type(msg)
+    {reply_to_id, reply_context} = reply_details(msg)
 
     {:ok,
      Incoming.new(%{
@@ -979,6 +989,8 @@ defmodule Jido.Chat.Discord.Adapter do
        username: get_map_value(msg, [:author, "author"]) |> get_nested_username(),
        display_name: get_map_value(msg, [:author, "author"]) |> get_nested_display_name(),
        external_message_id: get_map_value(msg, [:id, "id"]),
+       external_reply_to_id: reply_to_id,
+       reply_context: reply_context,
        timestamp: get_map_value(msg, [:timestamp, "timestamp"]),
        chat_type: chat_type,
        chat_title: nil,
@@ -996,6 +1008,80 @@ defmodule Jido.Chat.Discord.Adapter do
        },
        raw: msg
      })}
+  end
+
+  defp reply_details(msg) do
+    reference = map_get(msg, [:message_reference, "message_reference"])
+
+    with @reply_message_type <- map_get(msg, [:type, "type"]),
+         false <- crosspost_or_forward?(map_get(msg, [:flags, "flags"])),
+         type when type in [nil, @default_reference_type] <- map_get(reference, [:type, "type"]),
+         true <- matching_location?(reference, msg),
+         id when is_integer(id) or (is_binary(id) and id != "") <-
+           map_get(reference, [:message_id, "message_id"]) do
+      {id, reply_context(id, msg, reference)}
+    else
+      _ -> {nil, nil}
+    end
+  end
+
+  defp crosspost_or_forward?(flags),
+    do: is_integer(flags) and band(flags, @crosspost_or_forward_flags) != 0
+
+  defp reply_context(id, msg, reference) do
+    referenced = map_get(msg, [:referenced_message, "referenced_message"])
+
+    with referenced_id when is_integer(referenced_id) or is_binary(referenced_id) <-
+           map_get(referenced, [:id, "id"]),
+         true <- stringify(referenced_id) == stringify(id),
+         true <- matching_location?(reference, referenced),
+         true <- matching_location?(msg, referenced) do
+      ReplyContext.new(%{
+        external_message_id: id,
+        text: map_get(referenced, [:content, "content"]),
+        author: reply_author(map_get(referenced, [:author, "author"]))
+      })
+    else
+      _ -> nil
+    end
+  end
+
+  defp matching_location?(reference, message) do
+    matching_id_if_present?(reference, message, [:channel_id, "channel_id"]) and
+      matching_id_if_present?(reference, message, [:guild_id, "guild_id"])
+  end
+
+  defp matching_id_if_present?(reference, message, keys) do
+    case {map_get(reference, keys), map_get(message, keys)} do
+      {nil, _} ->
+        true
+
+      {_, nil} ->
+        true
+
+      {left, right} when (is_integer(left) or is_binary(left)) and (is_integer(right) or is_binary(right)) ->
+        stringify(left) == stringify(right)
+
+      _ ->
+        false
+    end
+  end
+
+  defp reply_author(author) do
+    case map_get(author, [:id, "id"]) do
+      id when is_integer(id) or (is_binary(id) and id != "") ->
+        user_id = stringify(id)
+
+        Author.new(%{
+          user_id: user_id,
+          user_name: get_nested_username(author) || user_id,
+          full_name: get_nested_display_name(author),
+          is_bot: map_get(author, [:bot, "bot"]) == true
+        })
+
+      _ ->
+        nil
+    end
   end
 
   defp thread_route(msg) when is_map(msg) do
