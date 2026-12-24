@@ -84,6 +84,8 @@ defmodule Jido.Chat.Discord.MixProject do
       # Runtime dependencies
       {:jason, "~> 1.4"},
       chat_dependency(),
+      # The pinned core asks for mdex ~> 0.14.2; later V3 cores take the patched 0.15 line.
+      {:mdex, "~> 0.15.0", only: [:dev, :test], override: true},
       {:mint, "~> 1.8"},
       {:mint_web_socket, "~> 1.0.6"},
       {:req, "~> 0.6"},
