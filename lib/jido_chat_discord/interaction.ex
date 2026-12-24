@@ -6,6 +6,7 @@ defmodule Jido.Chat.Discord.Interaction do
   storage, atomic single-use lookup, and cleanup on expiry and shutdown. Pass
   the value as `:interaction` in private execution options to RespondInteraction.
   The initial response must start within three seconds of Gateway receipt.
+  Set `received_at` from `System.monotonic_time(:millisecond)` at receipt.
   No store or per-interaction execution options are supplied by the Agent Plugin.
   """
   @derive {Inspect, only: []}

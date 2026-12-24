@@ -1,7 +1,14 @@
 defmodule Jido.Chat.Discord.Webhook do
   @moduledoc "Pure Discord interaction signature check. The host owns HTTP and acknowledgements."
-  @doc "Check the exact request body with the public key stored in the Client credentials."
-  @spec verify(Jido.Chat.Client.t(), binary(), map() | list()) :: :ok | {:error, atom()}
+  @doc """
+  Check the exact request body with the hex-encoded Ed25519 application public
+  key stored as `public_key` in the Client credentials.
+
+  Returns `{:error, :missing_public_key}` when the Client has no public key and
+  `{:error, :invalid_signature}` for a missing, malformed, or wrong signature.
+  """
+  @spec verify(Jido.Chat.Client.t(), binary(), map() | list()) ::
+          :ok | {:error, :invalid_signature | :missing_public_key}
   def verify(%Jido.Chat.Client{credentials: %{public_key: key}}, body, headers)
       when is_binary(key) and is_binary(body) do
     headers = Map.new(headers, fn {key, value} -> {key |> to_string() |> String.downcase(), value} end)
