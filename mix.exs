@@ -58,6 +58,11 @@ defmodule Jido.Chat.Discord.MixProject do
   defp elixirc_paths(:test), do: ["lib", "test/support"]
   defp elixirc_paths(_), do: ["lib"]
 
+  # Plumbline requires Elixir 1.20. Keep it in the lock on older versions.
+  defp plumbline_envs do
+    if Version.match?(System.version(), "~> 1.20"), do: [:dev, :test], else: []
+  end
+
   defp chat_dependency do
     {:jido_chat, path: "../jido_chat"}
   end
@@ -80,7 +85,8 @@ defmodule Jido.Chat.Discord.MixProject do
       {:ex_doc, "~> 0.40.4", only: :dev, runtime: false},
       {:excoveralls, "~> 0.18", only: [:dev, :test]},
       {:git_hooks, "~> 0.8", only: [:dev, :test], runtime: false},
-      {:git_ops, "~> 2.9", only: :dev, runtime: false}
+      {:git_ops, "~> 2.9", only: :dev, runtime: false},
+      {:plumbline, "1.0.0-rc.1", only: plumbline_envs(), runtime: false}
     ]
   end
 
@@ -124,6 +130,28 @@ defmodule Jido.Chat.Discord.MixProject do
         "README.md",
         "CONTRIBUTING.md",
         "guides/operation-matrix.md"
+      ],
+      groups_for_extras: [
+        Guides: ["guides/operation-matrix.md"]
+      ],
+      groups_for_modules: [
+        Core: [
+          Jido.Chat.Discord,
+          Jido.Chat.Discord.Adapter,
+          Jido.Chat.Discord.Source,
+          Jido.Chat.Discord.Webhook,
+          Jido.Chat.Discord.Interaction
+        ],
+        Actions: [
+          ~r/^Jido\.Chat\.Discord\.(RespondInteraction|SendRichMessage|StartMessageThread)/
+        ],
+        Signals: [
+          ~r/^Jido\.Chat\.Discord\.Signal\./
+        ],
+        Transport: [
+          Jido.Chat.Discord.Transport,
+          Jido.Chat.Discord.Transport.REST
+        ]
       ]
     ]
   end

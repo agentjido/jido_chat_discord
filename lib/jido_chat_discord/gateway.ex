@@ -27,19 +27,23 @@ defmodule Jido.Chat.Discord.Gateway do
         }
 
   @doc "Open a verified TLS Gateway socket."
+  @spec open(String.t() | URI.t(), keyword()) :: GenServer.on_start()
   def open(url, opts) do
     websocket_module = Keyword.get(opts, :websocket_module, Mint.WebSocket)
     GenServer.start_link(__MODULE__, {self(), url, websocket_module})
   end
 
   @doc "Request the Discord JSON WebSocket protocol."
+  @spec upgrade(pid()) :: Mint.Types.request_ref() | {:error, term()}
   def upgrade(pid), do: GenServer.call(pid, :upgrade)
 
   @doc "Send an encoded Gateway protocol frame."
+  @spec send_frame(pid(), Mint.Types.request_ref(), term()) :: :ok | {:error, term()}
   def send_frame(pid, stream, data),
     do: GenServer.call(pid, {:send_frame, stream, {:text, Jason.encode!(data)}})
 
   @doc "Close the owned Gateway socket."
+  @spec close(pid()) :: :ok
   def close(pid) do
     GenServer.stop(pid, :normal)
   catch
