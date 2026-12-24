@@ -66,6 +66,7 @@ defmodule Jido.Chat.Discord.Normalizer do
         |> Map.put("message_id", message["id"])
         |> Map.put("text", message["text"] || "")
         |> Map.put("sender", actor(c.client, field(p, "author")))
+        |> Map.put("reply_context", reply_context(c.client, p, message["reply_to_id"]))
         |> Map.put("mentions", Enum.map(field(p, "mentions") || [], &id(&1, "id")))
         |> Map.put("mentioned", Enum.any?(field(p, "mentions") || [], &(id(&1, "id") == bot_id(c.client))))
         |> Map.put(
@@ -223,6 +224,24 @@ defmodule Jido.Chat.Discord.Normalizer do
          field(reference, "type") in [nil, 0] and same_id?(reference, p, "channel_id") and
          same_id?(reference, p, "guild_id"),
        do: id(reference, "message_id")
+  end
+
+  # Trust the referenced message only when it is the reply target in the same place.
+  defp reply_context(_client, _p, nil), do: nil
+
+  defp reply_context(client, p, reply_to_id) do
+    referenced = field(p, "referenced_message")
+
+    if id(referenced, "id") == reply_to_id and same_id?(referenced, p, "channel_id") and
+         same_id?(referenced, p, "guild_id") do
+      author = field(referenced, "author")
+
+      compact(%{
+        "message_id" => reply_to_id,
+        "text" => field(referenced, "content"),
+        "sender" => if(id(author, "id"), do: actor(client, author))
+      })
+    end
   end
 
   defp same_id?(reference, p, key),

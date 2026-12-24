@@ -41,6 +41,38 @@ defmodule Jido.Chat.Discord.NormalizerTest do
     assert s.data["mentioned"]
     assert s.data["reply_to_id"] == "12"
 
+    refute Map.has_key?(s.data, "reply_context")
+
+    referenced = %{
+      "id" => 12,
+      "channel_id" => "202",
+      "content" => "Continue?",
+      "author" => %{"id" => 555, "username" => "jido", "global_name" => "Jido", "bot" => true}
+    }
+
+    assert {:ok, %{signals: [reply]}} =
+             Jido.Chat.normalize(c, {:MESSAGE_CREATE, Map.put(p, "referenced_message", referenced)})
+
+    assert reply.data["reply_context"] == %{
+             "message_id" => "12",
+             "text" => "Continue?",
+             "sender" => %{
+               "id" => "555",
+               "username" => "jido",
+               "display_name" => "Jido",
+               "is_bot" => true,
+               "is_self" => false
+             }
+           }
+
+    for mismatch <- [%{referenced | "id" => 13}, %{referenced | "channel_id" => "999"}] do
+      assert {:ok, %{signals: [fact]}} =
+               Jido.Chat.normalize(c, {:MESSAGE_CREATE, Map.put(p, "referenced_message", mismatch)})
+
+      assert fact.data["reply_to_id"] == "12"
+      refute Map.has_key?(fact.data, "reply_context")
+    end
+
     # Forwards and crossposts reference another channel's message; they are not replies.
     for other <- [
           %{
