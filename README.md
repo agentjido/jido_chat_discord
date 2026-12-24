@@ -1,10 +1,13 @@
 # Jido Chat Discord
 
-## V3 local integration
+## Jido Chat V3
 
-This branch requires the Jido Chat V3 API. Local development uses the sibling
-`../jido_chat` package so adapter checks run against the current V3 working
-tree. Select a released Hex constraint only as part of later publication work.
+`main` requires the Jido Chat V3 API. The 1.x release line, published to Hex
+as 1.1.0, is maintained on the `v2.x` branch.
+
+In dev and test, `mix.exs` pins Jido Chat V3 to a reviewed commit of
+`agentjido/jido_chat`. Set `JIDO_CHAT_PATH=../jido_chat` to build against a
+local checkout instead. Prod builds require the Hex release `~> 3.0.0-dev`.
 
 A stateless Discord adapter for the current `Jido.Chat` SDK.
 
@@ -184,7 +187,7 @@ without a host policy for duplicate side effects.
 
 ## Validation
 
-Use the current local Chat and Jido V3 code:
+Use the pinned Jido Chat V3 commit, or set `JIDO_CHAT_PATH` for a local checkout:
 
 ```sh
 mix deps.get

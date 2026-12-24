@@ -22,4 +22,4 @@
 
 - Run `mix test.contracts` and `mix covenant.check --static` for contract changes.
 - Keep live tests tagged `:live` and excluded by default. Never commit `.env`.
-- Use only local Jido V3 code for integration work. Do not change `CHANGELOG.md`.
+- Develop against Jido Chat V3: the pinned commit, or a checkout in `JIDO_CHAT_PATH`. Do not change `CHANGELOG.md`.
