@@ -205,13 +205,28 @@ defmodule Jido.Chat.Discord.Normalizer do
         "text" => field(p, "content"),
         "status" => status,
         "timestamp" => time(field(p, "timestamp")),
-        "reply_to_id" => id(field(p, "message_reference"), "message_id"),
+        "reply_to_id" => reply_to_id(p),
         "media" => media(client, p)
       }
       |> compact()
 
     Zoi.parse(Signal.Schemas.result(:message), result)
   end
+
+  # Only a type 19 reply in the same channel is a reply. Forwards and
+  # crossposts also carry a message_reference, to another channel's message.
+  defp reply_to_id(p) do
+    reference = field(p, "message_reference")
+    flags = field(p, "flags")
+
+    if field(p, "type") == 19 and not (is_integer(flags) and Bitwise.band(flags, 2 + 16_384) != 0) and
+         field(reference, "type") in [nil, 0] and same_id?(reference, p, "channel_id") and
+         same_id?(reference, p, "guild_id"),
+       do: id(reference, "message_id")
+  end
+
+  defp same_id?(reference, p, key),
+    do: is_nil(id(reference, key)) or is_nil(id(p, key)) or id(reference, key) == id(p, key)
 
   defp media(client, p) do
     Enum.map(field(p, "attachments") || [], fn a ->
