@@ -2,6 +2,8 @@ defmodule Jido.Chat.Discord.MixProject do
   use Mix.Project
 
   @version "1.1.0"
+  # Jido Chat V3 before 257bb1b, which moved this adapter into jido_chat itself.
+  @jido_chat_ref "c0e1cf36e3ae3ca205427f8aa992951458915425"
   @source_url "https://github.com/agentjido/jido_chat_discord"
   @description "Discord adapter package for Jido.Chat"
 
@@ -63,8 +65,18 @@ defmodule Jido.Chat.Discord.MixProject do
     if Version.match?(System.version(), "~> 1.20"), do: [:dev, :test], else: []
   end
 
+  # Set JIDO_CHAT_PATH to develop against a local Jido Chat checkout.
   defp chat_dependency do
-    {:jido_chat, path: "../jido_chat"}
+    case {Mix.env(), System.get_env("JIDO_CHAT_PATH")} do
+      {env, path} when env in [:dev, :test] and is_binary(path) and path != "" ->
+        {:jido_chat, path: Path.expand(path, __DIR__), override: true}
+
+      {env, _path} when env in [:dev, :test] ->
+        {:jido_chat, github: "agentjido/jido_chat", ref: @jido_chat_ref, override: true}
+
+      _ ->
+        {:jido_chat, "~> 3.0.0-dev"}
+    end
   end
 
   defp deps do
